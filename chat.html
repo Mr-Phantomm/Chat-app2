@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chat Room</title>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <div class="animated-background">
+        <div class="wave"></div>
+        <div class="wave"></div>
+        <div class="wave"></div>
+        <div class="wave"></div>
+        <div class="floating-shape"></div>
+        <div class="floating-shape"></div>
+        <div class="floating-shape"></div>
+        <div class="floating-shape"></div>
+    </div>
+
+    <div class="theme-toggle" onclick="toggleTheme()">
+        <i class="fas fa-moon"></i>
+    </div>
+
+    <div class="chat-container">
+        <div class="chat-header">
+            <div class="room-info">
+                <i class="fas fa-door-open"></i>
+                <h2>Room: <span id="roomNumber"></span></h2>
+            </div>
+            <div class="header-actions">
+                <div class="user-info">
+                    <i class="fas fa-user"></i>
+                    <p>Username: <span id="username"></span></p>
+                </div>
+                <button class="logout-btn" onclick="logout()">
+                    <i class="fas fa-sign-out-alt"></i>
+                    Logout
+                </button>
+            </div>
+        </div>
+        <div class="chat-messages" id="messages"></div>
+        <div class="chat-input">
+            <div class="input-wrapper">
+                <i class="fas fa-comment"></i>
+                <input type="text" id="messageInput" placeholder="Type your message...">
+                <button class="emoji-btn" onclick="toggleEmojiPicker()">
+                    <i class="far fa-smile"></i>
+                </button>
+                <div class="emoji-picker" id="emojiPicker" style="display: none;">
+                    <!-- Emojis will be added dynamically -->
+                </div>
+            </div>
+            <button onclick="sendMessage()">
+                <i class="fas fa-paper-plane"></i>
+                Send
+            </button>
+        </div>
+    </div>
+
+    <script src="/socket.io/socket.io.js"></script>
+    <script>
+        const socket = io();
+        const username = localStorage.getItem('username');
+        const room = localStorage.getItem('room');
+        let typingTimeout;
+        let isTyping = false;
+
+        if (!username || !room) {
+            window.location.href = '/';
+        }
+
+        document.getElementById('username').textContent = username;
+        document.getElementById('roomNumber').textContent = room;
+
+        // Apply saved theme preference
+        const savedTheme = localStorage.getItem('theme');
+        if (savedTheme === 'dark') {
+            document.body.classList.add('dark-theme');
+            document.querySelector('.theme-toggle i').className = 'fas fa-sun';
+        }
+
+        // Create dynamic lighting effects
+        function createLightBeams() {
+            const lightContainer = document.querySelector('.animated-background');
+            const beamCount = 25; // Increased number of light beams
+            
+            for (let i = 0; i < beamCount; i++) {
+                const lightBeam = document.createElement('div');
+                lightBeam.className = 'floating-shape';
+                
+                // Random starting position
+                const startX = Math.random() * 100;
+                const startY = Math.random() * 100;
+                
+                // Random ending position
+                const endX = Math.random() * 100;
+                const endY = Math.random() * 100;
+                
+                // Random angle for the light direction
+                const angle = Math.random() * 360;
+                
+                // Random duration (5-10s) - faster movement
+                const duration = Math.random() * 5 + 5;
+                
+                // Random brightness (0.5-0.9) - brighter beams
+                const brightness = Math.random() * 0.4 + 0.5;
+                
+                // Random delay (0-5s) - shorter delays
+                const delay = Math.random() * 5;
+                
+                // Random interval for repeated beams (8-15s) - more frequent
+                const interval = Math.random() * 7 + 8;
+                
+                lightBeam.style.setProperty('--startX', `${startX}%`);
+                lightBeam.style.setProperty('--startY', `${startY}%`);
+                lightBeam.style.setProperty('--endX', `${endX}%`);
+                lightBeam.style.setProperty('--endY', `${endY}%`);
+                lightBeam.style.setProperty('--angle', `${angle}deg`);
+                lightBeam.style.setProperty('--duration', `${duration}s`);
+                lightBeam.style.setProperty('--brightness', brightness);
+                lightBeam.style.animationDelay = `${delay}s`;
+                
+                // Set up interval for repeated light beams
+                setInterval(() => {
+                    const newLightBeam = lightBeam.cloneNode(true);
+                    newLightBeam.style.animationDelay = '0s';
+                    lightContainer.appendChild(newLightBeam);
+                    
+                    // Remove after animation completes
+                    setTimeout(() => {
+                        newLightBeam.remove();
+                    }, duration * 1000);
+                }, interval * 1000);
+                
+                lightContainer.appendChild(lightBeam);
+            }
+        }
+
+        // Initialize light beams
+        createLightBeams();
+
+        // Join room
+        socket.emit('join', { username, room });
+
+        // Handle incoming chat history
+        socket.on('chatHistory', (messages) => {
+            messages.forEach(data => {
+                const messageDiv = document.createElement('div');
+                
+                if (data.username === 'System') {
+                    messageDiv.className = 'system-message';
+                    messageDiv.innerHTML = `<div class="content">${data.message}</div>`;
+                } else {
+                    messageDiv.className = `message ${data.username === username ? 'sent' : 'received'}`;
+                    
+                    // Create username with tooltip
+                    const usernameSpan = document.createElement('span');
+                    usernameSpan.className = 'username';
+                    usernameSpan.textContent = data.username;
+                    
+                    // Create tooltip
+                    const tooltip = document.createElement('div');
+                    tooltip.className = 'username-tooltip';
+                    tooltip.textContent = `${data.username} • ${formatTime(data.timestamp)}`;
+                    usernameSpan.appendChild(tooltip);
+                    
+                    messageDiv.innerHTML = `
+                        <div class="content">${data.message}</div>
+                        <div class="timestamp">${formatTime(data.timestamp)}</div>
+                        <div class="message-reactions">
+                            <div class="reaction" onclick="addReaction(this, '👍')">👍 <span class="reaction-count">0</span></div>
+                            <div class="reaction" onclick="addReaction(this, '❤️')">❤️ <span class="reaction-count">0</span></div>
+                            <div class="reaction" onclick="addReaction(this, '😂')">😂 <span class="reaction-count">0</span></div>
+                        </div>
+                    `;
+                    
+                    // Insert username at the beginning
+                    messageDiv.insertBefore(usernameSpan, messageDiv.firstChild);
+                }
+                
+                document.getElementById('messages').appendChild(messageDiv);
+            });
+            document.getElementById('messages').scrollTop = document.getElementById('messages').scrollHeight;
+        });
+
+        // Handle incoming messages
+        socket.on('message', (data) => {
+            const messageDiv = document.createElement('div');
+            
+            if (data.username === 'System') {
+                messageDiv.className = 'system-message';
+                messageDiv.innerHTML = `<div class="content">${data.message}</div>`;
+            } else {
+                messageDiv.className = `message ${data.username === username ? 'sent' : 'received'}`;
+                
+                // Create username with tooltip
+                const usernameSpan = document.createElement('span');
+                usernameSpan.className = 'username';
+                usernameSpan.textContent = data.username;
+                
+                // Create tooltip
+                const tooltip = document.createElement('div');
+                tooltip.className = 'username-tooltip';
+                tooltip.textContent = `${data.username} • ${formatTime(data.timestamp)}`;
+                usernameSpan.appendChild(tooltip);
+                
+                messageDiv.innerHTML = `
+                    <div class="content">${data.message}</div>
+                    <div class="timestamp">${formatTime(data.timestamp)}</div>
+                    <div class="message-reactions">
+                        <div class="reaction" onclick="addReaction(this, '👍')">👍 <span class="reaction-count">0</span></div>
+                        <div class="reaction" onclick="addReaction(this, '❤️')">❤️ <span class="reaction-count">0</span></div>
+                        <div class="reaction" onclick="addReaction(this, '😂')">😂 <span class="reaction-count">0</span></div>
+                    </div>
+                `;
+                
+                // Insert username at the beginning
+                messageDiv.insertBefore(usernameSpan, messageDiv.firstChild);
+            }
+            
+            document.getElementById('messages').appendChild(messageDiv);
+            document.getElementById('messages').scrollTop = document.getElementById('messages').scrollHeight;
+        });
+
+        // Handle user joined notification
+        socket.on('userJoined', (data) => {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'system-message';
+            messageDiv.innerHTML = `<div class="content">${data.username} joined the room</div>`;
+            document.getElementById('messages').appendChild(messageDiv);
+            document.getElementById('messages').scrollTop = document.getElementById('messages').scrollHeight;
+        });
+
+        // Handle user left notification
+        socket.on('userLeft', (data) => {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'system-message';
+            messageDiv.innerHTML = `<div class="content">${data.username} left the room</div>`;
+            document.getElementById('messages').appendChild(messageDiv);
+            document.getElementById('messages').scrollTop = document.getElementById('messages').scrollHeight;
+        });
+
+        // Handle typing indicator
+        socket.on('typing', (data) => {
+            if (data.username !== username) {
+                showTypingIndicator(data.username);
+            }
+        });
+
+        socket.on('stopTyping', (data) => {
+            if (data.username !== username) {
+                hideTypingIndicator();
+            }
+        });
+
+        function sendMessage() {
+            const messageInput = document.getElementById('messageInput');
+            const message = messageInput.value.trim();
+            
+            if (message) {
+                socket.emit('chatMessage', { message, username, room });
+                messageInput.value = '';
+                hideTypingIndicator();
+            }
+        }
+
+        // Send message on Enter key
+        document.getElementById('messageInput').addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        });
+
+        // Typing indicator
+        document.getElementById('messageInput').addEventListener('input', () => {
+            if (!isTyping) {
+                isTyping = true;
+                socket.emit('typing', { username, room });
+            }
+            
+            clearTimeout(typingTimeout);
+            typingTimeout = setTimeout(() => {
+                isTyping = false;
+                socket.emit('stopTyping', { username, room });
+            }, 1000);
+        });
+
+        function showTypingIndicator(username) {
+            let typingDiv = document.getElementById('typingIndicator');
+            
+            if (!typingDiv) {
+                typingDiv = document.createElement('div');
+                typingDiv.id = 'typingIndicator';
+                typingDiv.className = 'typing-indicator';
+                document.getElementById('messages').appendChild(typingDiv);
+            }
+            
+            typingDiv.innerHTML = `${username} is typing <span></span><span></span><span></span>`;
+        }
+
+        function hideTypingIndicator() {
+            const typingDiv = document.getElementById('typingIndicator');
+            if (typingDiv) {
+                typingDiv.remove();
+            }
+        }
+
+        // Format timestamp
+        function formatTime(timestamp) {
+            if (!timestamp) return '';
+            
+            const date = new Date(timestamp);
+            const hours = date.getHours().toString().padStart(2, '0');
+            const minutes = date.getMinutes().toString().padStart(2, '0');
+            return `${hours}:${minutes}`;
+        }
+
+        // Logout function
+        function logout() {
+            // Clear localStorage
+            localStorage.removeItem('username');
+            localStorage.removeItem('room');
+            
+            // Disconnect socket
+            socket.disconnect();
+            
+            // Redirect to landing page
+            window.location.href = '/';
+        }
+
+        // Emoji picker
+        const emojis = ['😀', '😂', '😊', '😍', '😎', '😴', '😭', '😡', '🤔', '👍', '❤️', '🙏', '👋', '🎉', '🔥', '💯', '🌟', '💪', '🤝', '💡', '📚', '🎮', '🎵', '🍕', '☕', '🍷', '🌍', '🌈', '⚡', '🎨'];
+        
+        function initEmojiPicker() {
+            const emojiPicker = document.getElementById('emojiPicker');
+            emojis.forEach(emoji => {
+                const span = document.createElement('span');
+                span.textContent = emoji;
+                span.onclick = () => {
+                    const messageInput = document.getElementById('messageInput');
+                    messageInput.value += emoji;
+                    messageInput.focus();
+                    toggleEmojiPicker();
+                };
+                emojiPicker.appendChild(span);
+            });
+        }
+
+        function toggleEmojiPicker() {
+            const emojiPicker = document.getElementById('emojiPicker');
+            if (emojiPicker.style.display === 'none') {
+                emojiPicker.style.display = 'grid';
+            } else {
+                emojiPicker.style.display = 'none';
+            }
+        }
+
+        // Close emoji picker when clicking outside
+        document.addEventListener('click', (e) => {
+            const emojiPicker = document.getElementById('emojiPicker');
+            const emojiBtn = document.querySelector('.emoji-btn');
+            
+            if (!emojiPicker.contains(e.target) && e.target !== emojiBtn) {
+                emojiPicker.style.display = 'none';
+            }
+        });
+
+        // Message reactions
+        function addReaction(element, emoji) {
+            const countElement = element.querySelector('.reaction-count');
+            let count = parseInt(countElement.textContent);
+            count++;
+            countElement.textContent = count;
+            
+            // Add animation
+            element.style.transform = 'scale(1.2)';
+            setTimeout(() => {
+                element.style.transform = 'scale(1)';
+            }, 200);
+        }
+
+        // Theme toggle
+        function toggleTheme() {
+            const body = document.body;
+            const themeToggle = document.querySelector('.theme-toggle i');
+            
+            if (body.classList.contains('dark-theme')) {
+                body.classList.remove('dark-theme');
+                themeToggle.className = 'fas fa-moon';
+                localStorage.setItem('theme', 'light');
+            } else {
+                body.classList.add('dark-theme');
+                themeToggle.className = 'fas fa-sun';
+                localStorage.setItem('theme', 'dark');
+            }
+        }
+
+        // Initialize emoji picker
+        initEmojiPicker();
+
+        // Create sparkles
+        function createSparkles() {
+            const background = document.querySelector('.animated-background');
+            const sparkleCount = 50;
+
+            for (let i = 0; i < sparkleCount; i++) {
+                const sparkle = document.createElement('div');
+                sparkle.className = 'sparkle';
+                sparkle.style.left = `${Math.random() * 100}%`;
+                sparkle.style.animationDelay = `${Math.random() * 3}s`;
+                sparkle.style.opacity = Math.random();
+                background.appendChild(sparkle);
+            }
+        }
+
+        // Initialize sparkles
+        createSparkles();
+
+        // Recreate sparkles periodically
+        setInterval(() => {
+            const sparkles = document.querySelectorAll('.sparkle');
+            sparkles.forEach(sparkle => sparkle.remove());
+            createSparkles();
+        }, 3000);
+    </script>
+</body>
+</html> 
